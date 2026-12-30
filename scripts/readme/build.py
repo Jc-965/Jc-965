@@ -28,11 +28,8 @@ ASSETS = Path(__file__).resolve().parents[2] / "assets" / "readme"
 
 
 def build_hero(pool, output):
-    count = hero.FRAMES + hero.INTRO
-    for theme in THEMES:
-        frames = pool.map(hero.draw, [(frame, theme) for frame in range(count)])
-        loop, intro = frames[: hero.FRAMES], frames[hero.FRAMES :]
-        text = f"{' '.join(content.NAME).title()}. {' '.join(content.TAGLINE)}"
+    text = f"{' '.join(content.NAME).title()}. {' '.join(content.TAGLINE)}"
+    for theme, (loop, intro) in hero.draw_all(pool, THEMES).items():
         path = output / f"hero-{theme}.svg"
         write_svg(path, theme, hero.SIZE, text, loop, intro, hero.tagline())
 
