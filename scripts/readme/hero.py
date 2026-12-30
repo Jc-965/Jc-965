@@ -39,11 +39,10 @@ BUILDINGS = (
     (147, 7, 14, "mast"),
     (153, 9, 18, "step"),
     (163, 7, 11, "flat"),
-    (169, 8, 15, "spires"),
 )
 DISTANT_BUILDINGS = (
     *((92, 10, 4), (101, 9, 8), (109, 8, 13), (117, 7, 11)),
-    *((127, 6, 16), (144, 8, 17), (160, 8, 14), (166, 9, 9)),
+    *((127, 6, 16), (144, 8, 17), (158, 8, 14)),
 )
 BIRDS = ((112, 5), (118, 7), (107, 8), (165, 24), (98, 20))
 # Rows of the boat, bottom row last. "~" marks cells that show the water behind it.
@@ -287,6 +286,10 @@ def draw(job):
     distance = np.maximum(np.abs(Y - 44.6) - 2.4, 0) * 0.9 + np.maximum(X - 84, 0) * 0.14
     quiet = noise(X, Y, 5) < np.clip(1.7 - distance, 0, 1)
     characters[quiet & (Y > WATERLINE + 1)] = " "
+
+    # Thin the scene out towards both sides, because the image has no frame to end at.
+    edge = np.minimum(X, COLUMNS - 1 - X)
+    characters[noise(X, Y, 6) > (edge + 1) / 9] = " "
 
     characters[letters] = np.where(highlight > 0.5, "@", "%")[letters]
     classes[letters] = np.where(highlight > 0.5, 4, second_line)[letters]
