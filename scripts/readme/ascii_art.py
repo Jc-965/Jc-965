@@ -31,32 +31,32 @@ LOOP = 64
 
 # Color classes: 0 ink, 1 amber, 2 brown, 3 dim, 4 flare. Classes 5 to 9 repeat them in
 # quieter tones for scenery that has to stay behind the lettering.
+# The images have no background of their own, so the page shows through. The colors are chosen
+# for GitHub's default pages, #0d1117 in the dark theme and #ffffff in the light one.
 SCENERY = 5
 THEMES = {
     "dark": {
-        "background": "#090705",
         "weight": 500,
-        "ink": "#f2e5cf",
-        "body": "#bdae94",
-        "muted": "#9b7649",
-        "date": "#bd925b",
-        "accent": "#eab76a",
+        "ink": "#f9ecd5",
+        "body": "#c3b399",
+        "muted": "#a07a4c",
+        "date": "#c3975e",
+        "accent": "#f1bd6d",
         "classes": (
-            *("#f2e5cf", "#eab76a", "#b5854a", "#6d5231", "#fff1d6"),
-            *("#a5875a", "#86673d", "#63492b", "#3d2e1c", "#c79a58"),
+            *("#f9ecd5", "#f1bd6d", "#bb894d", "#725633", "#fff8dc"),
+            *("#aa8c5d", "#8b6b40", "#684d2d", "#42321f", "#cd9f5b"),
         ),
     },
     "light": {
-        "background": "#fbf7ef",
         "weight": 700,
-        "ink": "#21160a",
-        "body": "#5a4630",
-        "muted": "#8a5f1c",
-        "date": "#774f12",
-        "accent": "#a04e06",
+        "ink": "#291c0e",
+        "body": "#5f4a33",
+        "muted": "#90631e",
+        "date": "#7d5313",
+        "accent": "#a75207",
         "classes": (
-            *("#21160a", "#a8540a", "#b9782c", "#d3b88c", "#d9730d"),
-            *("#bf9762", "#cba878", "#d9c09a", "#e8dac1", "#d39a4e"),
+            *("#291c0e", "#af580b", "#c07d2e", "#dabe91", "#e1770e"),
+            *("#c69c66", "#d2ae7c", "#e0c69f", "#efe1c7", "#da9f51"),
         ),
     },
 }
@@ -219,7 +219,6 @@ def write_svg(path, theme, size, title, frames=(), intro=(), static="", fps=FPS)
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}"><title>{escape(title)}</title>',
         f"<style>{style(theme)}</style>",
-        f'<rect width="{width}" height="{height}" fill="{THEMES[theme]["background"]}"/>',
         '<g class="art">',
     ]
     for i, frame in enumerate([*intro, *frames]):
