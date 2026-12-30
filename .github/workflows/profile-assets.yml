@@ -1,8 +1,6 @@
-# Generates the SVGs that README.md embeds: the contribution snake and the
-# activity graph. Output is pushed to the `output` branch, which the README
-# reads from. Every asset must be produced in this one job: the push step
-# force-replaces the whole branch with the contents of dist/, so a second
-# workflow pushing to `output` would erase the first one's files.
+# Redraws the contribution section of README.md and publishes it to the `output` branch,
+# which the README reads from. The other README images change only when their text or
+# drawings do, so they are committed under assets/readme/.
 name: Generate profile assets
 
 on:
@@ -21,37 +19,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Create output directory
-        run: mkdir -p dist
-
-      - name: Generate snake SVGs
-        uses: Platane/snk@v3
+      - uses: actions/checkout@v7
         with:
-          github_user_name: ${{ github.repository_owner }}
-          outputs: |
-            dist/snake.svg
-            dist/snake-dark.svg?palette=github-dark
-            dist/snake.gif
+          persist-credentials: false
 
-      # Same renderer as github-readme-activity-graph.vercel.app, run locally
-      # because that hosted deployment is disabled. Pinned to a commit since
-      # the action is small and runs with contents: write.
-      - name: Generate activity graph (light)
-        uses: maurodesouza/github-readme-activity-graph-action@6411849745757299611a795fef822a31ca8d1d02 # v1.0.0
+      - uses: actions/setup-python@v7
         with:
-          username: ${{ github.repository_owner }}
-          options: bg_color=FFFFFF&color=0969DA&line=BF3989&point=24292F&area=true&area_color=8250DF&hide_border=true&custom_title=Contribution%20Graph
-          output_path: dist/activity-graph-light.svg
-          token: ${{ secrets.GITHUB_TOKEN }}
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/readme/requirements.txt
 
-      - name: Generate activity graph (dark)
-        uses: maurodesouza/github-readme-activity-graph-action@6411849745757299611a795fef822a31ca8d1d02 # v1.0.0
-        with:
-          username: ${{ github.repository_owner }}
-          options: bg_color=0D1117&color=00E7FF&line=FF2D95&point=FFFFFF&area=true&area_color=A855F7&hide_border=true&custom_title=Contribution%20Graph
-          output_path: dist/activity-graph-dark.svg
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install dependencies
+        run: pip install -r scripts/readme/requirements.txt
 
+      - name: Fetch the contribution calendar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LOGIN: ${{ github.repository_owner }}
+        run: |
+          gh api graphql -F login="$LOGIN" -f query='
+            query($login: String!) {
+              user(login: $login) {
+                contributionsCollection {
+                  contributionCalendar {
+                    totalContributions
+                    weeks { contributionDays { date contributionCount } }
+                  }
+                }
+              }
+            }' > contributions.json
+
+      - name: Draw the contribution section
+        run: python scripts/readme/build.py year --contributions contributions.json --output dist
+
+      # This replaces the whole branch with the contents of dist/.
       - name: Push to output branch
         uses: crazy-max/ghaction-github-pages@v4
         with:
