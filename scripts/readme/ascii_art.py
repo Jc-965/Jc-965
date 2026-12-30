@@ -65,7 +65,7 @@ THEMES = {
 @functools.cache
 def font_bytes(weight, characters=None):
     """Return JetBrains Mono at one weight, as TTF, or as a WOFF2 subset if given characters."""
-    font = TTFont(DATA / "jetbrains-mono.woff2")
+    font = TTFont(DATA / "jetbrains-mono.woff2", recalcTimestamp=False)
     font.flavor = None
     instantiateVariableFont(font, {"wght": weight}, inplace=True)
     if characters:
@@ -176,7 +176,6 @@ def style(theme):
         ".art .fine text{font-size:5.6px}.art .logo text{font-size:4px}",
         ".art .button text{font-size:3.667px}",
         ".line{fill:none;stroke:" + colors["accent"] + "}",
-        "@keyframes blink{50%{opacity:0}}.cursor{animation:blink 1.1s step-end infinite}",
     ]
     rules += [f".c{i}{{fill:{color}}}" for i, color in enumerate(colors["classes"])]
     rules += [
@@ -208,7 +207,7 @@ def play(intro, loop, fps):
             "@keyframes wait{0%,100%{visibility:hidden}}",
             f".still{{animation:loop {loop / fps!r}s step-end infinite,wait {intro / fps!r}s}}",
         ]
-    rules.append("@media(prefers-reduced-motion:reduce){.loop,.once,.cursor{animation:none}}")
+    rules.append("@media(prefers-reduced-motion:reduce){.loop,.once{animation:none}}")
     return "".join(rules)
 
 

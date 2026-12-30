@@ -8,8 +8,9 @@ import io
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.ndimage import binary_dilation, distance_transform_edt
+from scipy.ndimage import binary_closing, binary_dilation, binary_opening, distance_transform_edt
 from scipy.ndimage import label as connected_regions
+from scipy.special import ndtr
 
 import content
 from ascii_art import CELL_H, CELL_W, SCENERY, TAU, cells, font_bytes, label, noise, shade
@@ -17,6 +18,10 @@ from scene3d import camera_rays, march, normals
 
 COLUMNS, ROWS = 176, 51
 FRAMES, INTRO = 64, 14
+# The shortest time, in frames, that a cell of the name stays on or off.
+HOLD = 6
+# The number of steps between invisible and full strength at the edges of the scene.
+FADE_LEVELS = 10
 SIZE = (846, ROWS * CELL_H)
 X, Y = np.meshgrid(np.arange(COLUMNS), np.arange(ROWS))
 
@@ -105,20 +110,20 @@ def word(p, text, left, top, half_depth=0.2):
     return inside + np.hypot(np.maximum(flat, 0), np.maximum(depth, 0))
 
 
-@functools.cache
-def name():
+def name(frame):
     """Return the cells of the name, those of its second line, and each cell's position.
 
-    The view is fixed. If the camera moved, cells along the edges of the letters would
-    flicker as they gained and lost coverage.
+    The camera sways slowly from side to side, once per loop.
     """
-    view = camera_rays(COLUMNS, NAME_ROWS, CELL_W, CELL_H, (1.1, 0.65, 12), (0.1, -0.1, 0), 17.6)
+    angle = TAU * frame / FRAMES
+    eye = 1.1 + 0.35 * np.sin(angle), 0.55 + 0.1 * np.cos(angle), 12
+    eye, rays = camera_rays(COLUMNS, NAME_ROWS, CELL_W, CELL_H, eye, (0.1, -0.1, 0), 17.6)
     first, second = content.NAME
 
     def surface(p):
         return np.minimum(word(p, first, -7.7, 3.55), word(p, second, -7.7, 0.75))
 
-    points, hit = march(surface, *view, steps=80, far=26, stride=0.9)
+    points, hit = march(surface, eye, rays, steps=80, far=26, stride=0.9)
     shape = NAME_ROWS, COLUMNS
     letters = (hit & (normals(surface, points)[:, 2] > 0.6)).reshape(shape)
 
@@ -128,10 +133,48 @@ def name():
     padded = np.pad(letters, ((0, 0), (1, 1)))
     letters &= padded[:, :-2] | padded[:, 2:]
 
-    second_line = (points[:, 1] < 1).reshape(shape)
-    position = (points[:, 0] + points[:, 1] * 0.5).reshape(shape)
+    # Measure positions where each ray crosses the plane of the name, so that every cell has one.
+    plane = eye - rays * (eye[2] / rays[:, 2:])
+    second_line = (plane[:, 1] < 1).reshape(shape)
+    position = (plane[:, 0] + plane[:, 1] * 0.5).reshape(shape)
     below = ((0, ROWS - NAME_ROWS), (0, 0))
     return [np.pad(layer, below) for layer in (letters, second_line, position)]
+
+
+def steady(letters):
+    """Remove changes that last less than ``HOLD`` frames from a loop of letter cells.
+
+    As the camera moves, cells along the edges of the letters gain and lose coverage. Without
+    this, some of them would switch on and off quickly and look like flicker.
+    """
+    loop = np.concatenate([letters] * 3)
+    span = np.ones((HOLD, 1, 1))
+    loop = binary_closing(binary_opening(loop, span), span)
+    return loop[len(letters) : 2 * len(letters)]
+
+
+def draw_all(pool, theme_names):
+    """Return the looping frames and the intro frames of every theme."""
+    letters, second_lines, positions = map(
+        np.array, zip(*pool.map(name, range(FRAMES)), strict=True)
+    )
+    letters = steady(letters)
+
+    # Keep the area around the name empty. The second line is shorter than the first. The area
+    # covers the name in all frames, so the scene around it does not change as the name moves.
+    everywhere = letters.any(axis=0)
+    rows = np.nonzero(everywhere.any(axis=1))[0]
+    right = np.where(Y < rows[0] + 14, 104, 88)
+    clear = (Y >= rows[0] - 1) & (Y <= rows[-1]) & (X >= 8) & (X < right)
+    clear |= binary_dilation(everywhere, np.ones((3, 7)))
+
+    names = list(zip(letters, second_lines, positions, strict=True))
+    result = {}
+    for theme in theme_names:
+        jobs = [(i, theme, names[i % FRAMES], clear) for i in range(FRAMES + INTRO)]
+        frames = pool.map(draw, jobs)
+        result[theme] = frames[:FRAMES], frames[FRAMES:]
+    return result
 
 
 def paint_sky(canvas, time, theme):
@@ -265,7 +308,7 @@ def paint_river(canvas, time):
 
 def draw(job):
     """Draw one frame. Frames past the end of the loop make up the intro."""
-    frame, theme = job
+    frame, theme, (letters, second_line, position), clear = job
     time = frame % FRAMES / FRAMES
     canvas = Canvas()
     paint_sky(canvas, time, theme)
@@ -274,22 +317,13 @@ def draw(job):
     paint_river(canvas, time)
     characters, classes = canvas.characters, canvas.classes + SCENERY
 
-    # Keep the area around the name empty. The second line is shorter than the first.
-    letters, second_line, position = name()
+    characters[clear] = " "
     highlight = np.exp(-(((position + 16 - 34 * time) / 0.6) ** 2))
-    rows = np.nonzero(letters.any(axis=1))[0]
-    right = np.where(Y < rows[0] + 14, 104, 88)
-    block = (Y >= rows[0] - 1) & (Y <= rows[-1]) & (X >= 8) & (X < right)
-    characters[binary_dilation(letters, np.ones((3, 7))) | block] = " "
 
     # Thin the water out around the tagline.
     distance = np.maximum(np.abs(Y - 44.6) - 2.4, 0) * 0.9 + np.maximum(X - 84, 0) * 0.14
     quiet = noise(X, Y, 5) < np.clip(1.7 - distance, 0, 1)
     characters[quiet & (Y > WATERLINE + 1)] = " "
-
-    # Thin the scene out towards both sides, because the image has no frame to end at.
-    edge = np.minimum(X, COLUMNS - 1 - X)
-    characters[noise(X, Y, 6) > (edge + 1) / 9] = " "
 
     characters[letters] = np.where(highlight > 0.5, "@", "%")[letters]
     classes[letters] = np.where(highlight > 0.5, 4, second_line)[letters]
@@ -302,11 +336,33 @@ def draw(job):
         forming = (progress > 0) & (progress < 1) & (characters != " ")
         characters[forming] = shade(noise(X, Y, frame) * 0.8, forming)[forming]
         classes[forming & letters] = 2
-    return cells(characters, classes)
+
+    # Only the scene fades out. The name stays at full strength.
+    scene = np.where(letters, " ", characters)
+    parts = []
+    for level in range(1, FADE_LEVELS + 1):
+        drawing = cells(np.where(fade() == level, scene, " "), classes)
+        if drawing:
+            parts.append(f'<g fill-opacity="{level / FADE_LEVELS:g}">{drawing}</g>')
+    return "".join(parts) + cells(np.where(letters, characters, " "), classes)
+
+
+@functools.cache
+def fade():
+    """Return the opacity level of each cell of the scene, from 0 to ``FADE_LEVELS``.
+
+    The image has no frame, so the scene fades out towards the sides and the bottom. Each edge
+    is a soft step that reaches half strength some way inside the image. Opacity levels take a
+    fraction of the processor time that an SVG mask needs, because a mask is redrawn every frame.
+    """
+    width, height = SIZE
+    x, y = (X + 0.5) * CELL_W, (Y + 0.5) * CELL_H
+    side, bottom, softness = 64, 58, 30
+    strength = ndtr((x - side) / softness) * ndtr((width - side - x) / softness)
+    strength *= ndtr((height - bottom - y) / softness)
+    return np.round(strength * FADE_LEVELS).astype(int)
 
 
 def tagline():
     first, second = content.TAGLINE
-    end = 38 + len(second) * 9 + 6
-    cursor = f'<rect class="cursor muted" x="{end}" y="416" width="8" height="15"/>'
-    return label(38, 404, first, 15, "ink") + label(38, 428, second, 15) + cursor
+    return label(38, 404, first, 15, "ink") + label(38, 428, second, 15)
