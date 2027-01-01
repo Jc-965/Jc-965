@@ -49,7 +49,7 @@ PROJECTS = (
         "ParkiWell",
         "A Parkinson’s care platform combining daily health management with "
         "on-device 3D CV to assess exercise form and provide real-time feedback.",
-        "~40 ms p95 frame processing",
+        "29 ms p95 processing latency",
     ),
     (
         "cmumaps",
